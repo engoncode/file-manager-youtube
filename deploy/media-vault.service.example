@@ -1,0 +1,21 @@
+[Unit]
+Description=Media Vault Flask API
+After=network.target
+
+[Service]
+Type=simple
+User=media-vault
+Group=media-vault
+WorkingDirectory=/opt/media-vault/backend
+EnvironmentFile=/opt/media-vault/backend/.env
+ExecStart=/opt/media-vault/backend/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:5000 --access-logfile - --error-logfile - app:app
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/media-vault/storage
+
+[Install]
+WantedBy=multi-user.target
