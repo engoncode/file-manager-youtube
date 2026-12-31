@@ -7,6 +7,7 @@ import DeleteModal from './components/DeleteModal'
 import AudioPlayerBar from './components/AudioPlayerBar'
 import VideoPlayerModal from './components/VideoPlayerModal'
 import ImageModal from './components/ImageModal'
+import TextModal from './components/TextModal'
 import { createFolder, deleteItem, getFavorites, getFiles, getStorage, getStreamUrl, getTrash, permanentlyDeleteItem, renameItem, restoreItem, setFavorite, uploadFile } from './api/api'
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
   const [audioItem, setAudioItem] = useState(null)
   const [videoItem, setVideoItem] = useState(null)
   const [imageItem, setImageItem] = useState(null)
+  const [textItem, setTextItem] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -91,6 +93,7 @@ export default function App() {
     if (item.type === 'audio') setAudioItem(item)
     if (item.type === 'video') setVideoItem(item)
     if (item.type === 'image') setImageItem(item)
+    if (item.type !== 'folder' && item.name.toLowerCase().endsWith('.txt')) setTextItem(item)
   }
 
   const handleNewFolder = async () => {
@@ -167,7 +170,7 @@ export default function App() {
       <Sidebar active={activeNav} onChange={changeNav} storage={storage} storageError={storageError} />
       <main className="md:ml-56">
         <Header path={path} search={search} onSearch={setSearch} view={view} onView={setView} onNewFolder={handleNewFolder} onUpload={() => uploadRef.current?.click()} />
-        <input ref={uploadRef} type="file" accept="audio/*,video/*,image/jpeg,image/png,image/gif,image/webp" onChange={handleUpload} className="hidden" />
+        <input ref={uploadRef} type="file" accept="audio/*,video/*,image/jpeg,image/png,image/gif,image/webp,.txt,text/plain" onChange={handleUpload} className="hidden" />
         <div className="p-4 pb-28 md:p-5 md:pb-28">
           {error && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
           <div className="mb-3 flex items-end justify-between">
@@ -184,6 +187,7 @@ export default function App() {
       {deleteTarget && <DeleteModal item={deleteTarget.item} permanent={deleteTarget.permanent} deleting={deleting} onClose={() => setDeleteTarget(null)} onDelete={handleDelete} />}
       <VideoPlayerModal item={videoItem} onClose={() => setVideoItem(null)} />
       {imageItem && <ImageModal item={imageItem} onClose={() => setImageItem(null)} />}
+      {textItem && <TextModal item={textItem} onClose={() => setTextItem(null)} />}
       <AudioPlayerBar item={audioItem} playlist={audioPlaylist} onSelect={setAudioItem} />
     </div>
   )

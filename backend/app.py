@@ -468,8 +468,12 @@ def stream_file():
         return api_error("File not found.", 404)
     if not target.is_file():
         return api_error("Requested path is not a file.", 400)
+    if target.suffix.lower() == ".txt":
+        response = send_file(target, mimetype="text/plain; charset=utf-8", conditional=True, as_attachment=False)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     if item_type(target) not in {"audio", "video", "image"}:
-        return api_error("Only audio, video, and image files can be streamed.", 400)
+        return api_error("Only audio, video, image, and TXT files can be streamed.", 400)
     return send_file(target, conditional=True, as_attachment=False)
 
 

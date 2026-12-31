@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { File, Folder, Heart, Image as ImageIcon, MoreVertical, Music2, Video } from 'lucide-react'
+import { File, FileText, Folder, Heart, Image as ImageIcon, MoreVertical, Music2, Video } from 'lucide-react'
 
 function FileIcon({ item }) {
   if (item.type === 'folder') return <Folder size={18} className="shrink-0 text-slate-600" />
   if (item.type === 'audio') return <Music2 size={18} className="shrink-0 text-indigo-600" />
   if (item.type === 'video') return <Video size={18} className="shrink-0 text-slate-600" />
   if (item.type === 'image') return <ImageIcon size={18} className="shrink-0 text-slate-600" />
+  if (item.name.toLowerCase().endsWith('.txt')) return <FileText size={18} className="shrink-0 text-slate-600" />
   return <File size={18} className="shrink-0 text-slate-400" />
 }
 

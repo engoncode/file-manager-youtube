@@ -71,3 +71,13 @@ export async function permanentlyDeleteItem(id) {
 export function getStreamUrl(path) {
   return `/api/stream?path=${encodeURIComponent(path)}`
 }
+
+export async function getTextFile(path, signal) {
+  const { data } = await api.get('/stream', {
+    params: { path },
+    responseType: 'text',
+    transformResponse: [(value) => value],
+    signal,
+  })
+  return data
+}

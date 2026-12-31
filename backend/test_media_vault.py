@@ -56,6 +56,19 @@ class MediaVaultTest(unittest.TestCase):
         self.assertEqual(response.data, b"au")
         response.close()
 
+    def test_txt_stream_and_restricted_other_files(self):
+        (self.root / "album" / "notes.TXT").write_text("Halo\nDunia ☀", encoding="utf-8")
+        (self.root / "album" / "other.html").write_text("<script>bad</script>", encoding="utf-8")
+        response = self.client.get("/api/stream?path=album/notes.TXT")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data.decode("utf-8"), "Halo\nDunia ☀")
+        self.assertEqual(response.mimetype, "text/plain")
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        response.close()
+        self.assertEqual(self.client.get("/api/stream?path=album/other.html").status_code, 400)
+        self.assertEqual(self.client.get("/api/stream?path=../notes.txt").status_code, 403)
+        self.assertEqual(self.client.get("/api/stream?path=album/missing.txt").status_code, 404)
+
     def test_folder_rename_trash_and_restore_preserve_favorites(self):
         self.assertEqual(self.client.put("/api/favorites", json={"path": "album/song.mp3", "favorite": True}).status_code, 200)
         self.assertEqual(self.client.patch("/api/rename", json={"old_path": "album", "new_name": "renamed"}).status_code, 200)
