@@ -24,6 +24,12 @@ python3 app.py
 
 The backend listens on `http://127.0.0.1:5000`. Set `ROOT_MEDIA_DIR` in `backend/.env` to a directory that should be exposed by the API.
 
+Restart the backend after updating its code. The frontend and backend must both be updated: moving an item to Trash uses the new `POST /api/trash` endpoint and will fail safely with older backends.
+
+Music and Videos list matching files recursively under `ROOT_MEDIA_DIR`. JPG, JPEG, PNG, GIF, and WebP files can be previewed; thumbnails load the original images. Use an item's menu to add or remove a favorite, or move it to Trash. Trash items can be restored to their original location; restoration reports a conflict if that location is occupied or its parent no longer exists.
+
+Favorites and Trash are shared across clients and stored in the reserved `.media-vault` directory inside `ROOT_MEDIA_DIR`. The backend user needs write access to this directory and the media files. Include `.media-vault` when backing up the library; do not modify it manually. Moving a large folder to Trash keeps its data on disk and does not free storage.
+
 ## Deploy ke server Linux Deepin
 
 Deepin berbasis Debian. Contoh berikut menjalankan frontend melalui Nginx dan API Flask dengan Gunicorn yang hanya listen di localhost.
@@ -81,6 +87,8 @@ The shared Axios client is in `src/api/api.js`. It supports:
 - `PATCH /api/rename`
 - `POST /api/folders`
 - `POST /api/upload`
-- `DELETE /api/files?path=`
+- `POST /api/trash` and `POST /api/trash/<id>/restore`
+- `GET /api/trash`, `GET /api/favorites`, and `PUT /api/favorites`
+- `DELETE /api/files?path=` (also moves the item to Trash)
 - `GET /api/stream?path=`
 # file-manager-youtube

@@ -5,8 +5,8 @@ export const api = axios.create({
   timeout: 10000,
 })
 
-export async function getFiles(path = '', search = '') {
-  const { data } = await api.get('/files', { params: { path, search } })
+export async function getFiles(path = '', search = '', type = '') {
+  const { data } = await api.get('/files', { params: { path, search, type } })
   return data
 }
 
@@ -29,7 +29,27 @@ export async function uploadFile(file, path = '') {
 }
 
 export async function deleteItem(path) {
-  const { data } = await api.delete('/files', { params: { path } })
+  const { data } = await api.post('/trash', { path })
+  return data
+}
+
+export async function getFavorites() {
+  const { data } = await api.get('/favorites')
+  return data
+}
+
+export async function setFavorite(path, favorite) {
+  const { data } = await api.put('/favorites', { path, favorite })
+  return data
+}
+
+export async function getTrash() {
+  const { data } = await api.get('/trash')
+  return data
+}
+
+export async function restoreItem(id) {
+  const { data } = await api.post(`/trash/${encodeURIComponent(id)}/restore`)
   return data
 }
 

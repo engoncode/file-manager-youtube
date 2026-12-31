@@ -1,22 +1,30 @@
 import { useState } from 'react'
-import { File, Folder, MoreVertical, Music2, Video } from 'lucide-react'
+import { File, Folder, Heart, Image as ImageIcon, MoreVertical, Music2, Video } from 'lucide-react'
 
 function FileIcon({ item }) {
   if (item.type === 'folder') return <Folder size={18} className="shrink-0 text-slate-600" />
   if (item.type === 'audio') return <Music2 size={18} className="shrink-0 text-indigo-600" />
   if (item.type === 'video') return <Video size={18} className="shrink-0 text-slate-600" />
+  if (item.type === 'image') return <ImageIcon size={18} className="shrink-0 text-slate-600" />
   return <File size={18} className="shrink-0 text-slate-400" />
 }
 
-export default function FileExplorer({ items, view, onOpen, onRename, onDelete }) {
+function FilePreview({ item }) {
+  const [failed, setFailed] = useState(false)
+  if (item.type === 'image' && item.url && !failed) {
+    return <img src={item.url} alt="" loading="lazy" onError={() => setFailed(true)} className="size-9 shrink-0 rounded-md bg-slate-100 object-cover" />
+  }
+  return <FileIcon item={item} />
+}
+
+export default function FileExplorer({ items, view, trash, showPath, onOpen, onRename, onDelete, onFavorite, onRestore }) {
   const [menu, setMenu] = useState(null)
 
   if (!items.length) {
     return (
       <div className="flex min-h-56 flex-col items-center justify-center text-center">
         <Folder size={28} className="mb-3 text-slate-300" />
-        <p className="text-xs font-semibold">This folder is empty</p>
-        <p className="mt-1 text-xs text-slate-500">Upload a file or create a new folder.</p>
+        <p className="text-xs font-semibold">{trash ? 'Trash is empty' : 'No files found'}</p>
       </div>
     )
   }
@@ -28,14 +36,17 @@ export default function FileExplorer({ items, view, onOpen, onRename, onDelete }
           <span>Name</span><span className="hidden sm:block">Size</span><span className="hidden sm:block">Modified</span><span />
         </div>
         {items.map((item) => (
-          <div key={item.path} className="group grid grid-cols-[minmax(0,1fr)_32px] items-center border-b border-slate-100 px-3 py-2 last:border-0 hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_80px_120px_32px]">
-            <button onClick={() => onOpen(item)} className="flex min-w-0 items-center gap-2.5 text-left">
-              <FileIcon item={item} />
-              <span className="truncate text-xs font-medium text-slate-800">{item.name}</span>
+          <div key={item.id || item.path} className="group grid grid-cols-[minmax(0,1fr)_32px] items-center border-b border-slate-100 px-3 py-2 last:border-0 hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_80px_120px_32px]">
+            <button disabled={trash} onClick={() => onOpen(item)} className="flex min-w-0 items-center gap-2.5 text-left">
+              <FilePreview item={item} />
+              <span className="min-w-0">
+                <span className="flex min-w-0 items-center gap-1"><span className="truncate text-xs font-medium text-slate-800">{item.name}</span>{item.favorite && <Heart size={12} className="shrink-0 fill-current text-rose-500" aria-label="Favorite" />}</span>
+                {showPath && <span className="block truncate text-[11px] text-slate-400">{item.path}</span>}
+              </span>
             </button>
             <span className="hidden text-[11px] text-slate-400 sm:block">{item.type === 'folder' ? '—' : formatSize(item.size)}</span>
             <span className="hidden text-[11px] text-slate-400 sm:block">{formatDate(item.modified_at)}</span>
-            <Menu item={item} menu={menu} setMenu={setMenu} onRename={onRename} onDelete={onDelete} />
+            <Menu item={item} menu={menu} setMenu={setMenu} trash={trash} onRename={onRename} onDelete={onDelete} onFavorite={onFavorite} onRestore={onRestore} />
           </div>
         ))}
       </div>
@@ -45,14 +56,15 @@ export default function FileExplorer({ items, view, onOpen, onRename, onDelete }
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7">
       {items.map((item) => (
-        <div key={item.path} className="group relative min-w-0 rounded-lg border border-slate-200/80 bg-white transition-colors hover:border-slate-300 hover:bg-slate-50/70">
-          <button onClick={() => onOpen(item)} className="flex min-h-24 w-full min-w-0 flex-col items-start p-3 text-left">
-            <FileIcon item={item} />
-            <span className="mt-4 w-full truncate text-xs font-medium text-slate-800" title={item.name}>{item.name}</span>
+        <div key={item.id || item.path} className="group relative min-w-0 rounded-lg border border-slate-200/80 bg-white transition-colors hover:border-slate-300 hover:bg-slate-50/70">
+          <button disabled={trash} onClick={() => onOpen(item)} className="flex min-h-24 w-full min-w-0 flex-col items-start p-3 text-left">
+            <FilePreview item={item} />
+            <span className="mt-4 flex w-full min-w-0 items-center gap-1 text-xs font-medium text-slate-800" title={item.name}><span className="truncate">{item.name}</span>{item.favorite && <Heart size={12} className="shrink-0 fill-current text-rose-500" aria-label="Favorite" />}</span>
             <span className="mt-1 w-full truncate text-[11px] text-slate-400">{formatMetadata(item)}</span>
+            {showPath && <span className="mt-1 w-full truncate text-[11px] text-slate-400">{item.path}</span>}
           </button>
           <div className="absolute right-2 top-2">
-            <Menu item={item} menu={menu} setMenu={setMenu} onRename={onRename} onDelete={onDelete} />
+            <Menu item={item} menu={menu} setMenu={setMenu} trash={trash} onRename={onRename} onDelete={onDelete} onFavorite={onFavorite} onRestore={onRestore} />
           </div>
         </div>
       ))}
@@ -60,16 +72,20 @@ export default function FileExplorer({ items, view, onOpen, onRename, onDelete }
   )
 }
 
-function Menu({ item, menu, setMenu, onRename, onDelete }) {
+function Menu({ item, menu, setMenu, trash, onRename, onDelete, onFavorite, onRestore }) {
+  const key = item.id || item.path
   return (
     <div className="relative">
-      <button aria-label={`Actions for ${item.name}`} aria-expanded={menu === item.path} onClick={() => setMenu(menu === item.path ? null : item.path)} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900">
+      <button aria-label={`Actions for ${item.name}`} aria-expanded={menu === key} onClick={() => setMenu(menu === key ? null : key)} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900">
         <MoreVertical size={16} />
       </button>
-      {menu === item.path && (
-        <div className="absolute right-0 top-7 z-20 w-32 rounded-lg border border-slate-200 bg-white p-1 text-xs">
+      {menu === key && (
+        <div className="absolute right-0 top-7 z-20 w-40 rounded-lg border border-slate-200 bg-white p-1 text-xs">
+          {trash ? <button onClick={() => { onRestore(item); setMenu(null) }} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-slate-50">Restore</button> : <>
+          <button onClick={() => { onFavorite(item); setMenu(null) }} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-slate-50">{item.favorite ? 'Remove favorite' : 'Add to favorites'}</button>
           <button onClick={() => { onRename(item); setMenu(null) }} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-slate-50">Rename</button>
-          <button onClick={() => { onDelete(item); setMenu(null) }} className="w-full rounded-md px-2.5 py-1.5 text-left text-red-600 hover:bg-red-50">Delete</button>
+          <button onClick={() => { onDelete(item); setMenu(null) }} className="w-full rounded-md px-2.5 py-1.5 text-left text-red-600 hover:bg-red-50">Move to Trash</button>
+          </>}
         </div>
       )}
     </div>

@@ -1,5 +1,7 @@
 import os
-import shutil
+import sqlite3
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +17,8 @@ ROOT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".flac", ".ogg", ".m4a"}
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mkv", ".mov"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+STATE_DIR = ROOT_MEDIA_DIR / ".media-vault"
 ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
 
 app = Flask(__name__)
@@ -45,7 +49,49 @@ def safe_resolve_path(relative_path):
         candidate.relative_to(ROOT_MEDIA_DIR)
     except ValueError:
         raise PermissionError("Path is outside the configured media directory.")
+    if candidate == STATE_DIR or STATE_DIR in candidate.parents:
+        raise PermissionError("The application data directory is private.")
     return candidate
+
+
+@contextmanager
+def open_store():
+    if STATE_DIR.is_symlink() or (STATE_DIR / "trash").is_symlink() or (STATE_DIR / "vault.sqlite3").is_symlink():
+        raise OSError("Application data directories cannot be symbolic links.")
+    STATE_DIR.mkdir(exist_ok=True)
+    (STATE_DIR / "trash").mkdir(exist_ok=True)
+    connection = sqlite3.connect(STATE_DIR / "vault.sqlite3", timeout=30)
+    try:
+        connection.executescript("""
+            CREATE TABLE IF NOT EXISTS favorites (path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, path TEXT NOT NULL, deleted_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS trash_favorites (trash_id TEXT NOT NULL, path TEXT NOT NULL);
+        """)
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def serialize_item(entry):
+    stat = entry.stat()
+    return {
+        "name": entry.name,
+        "path": relative_path(entry),
+        "type": item_type(entry),
+        "size": stat.st_size if entry.is_file() else 0,
+        "modified_at": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+    }
+
+
+def update_favorite_paths(connection, old_path, new_path):
+    rows = connection.execute(
+        "SELECT path FROM favorites WHERE path = ? OR substr(path, 1, ?) = ?",
+        (old_path, len(old_path) + 1, old_path + "/"),
+    ).fetchall()
+    for (path,) in rows:
+        connection.execute("DELETE FROM favorites WHERE path = ?", (path,))
+        connection.execute("INSERT INTO favorites (path) VALUES (?)", (new_path + path[len(old_path):],))
 
 
 def valid_name(name):
@@ -63,6 +109,8 @@ def item_type(path):
         return "audio"
     if suffix in VIDEO_EXTENSIONS:
         return "video"
+    if suffix in IMAGE_EXTENSIONS:
+        return "image"
     return "other"
 
 
@@ -85,20 +133,33 @@ def list_files():
 
     try:
         items = []
-        for entry in directory.iterdir():
+        media_type = request.args.get("type")
+        if media_type and media_type not in {"audio", "video"}:
+            return api_error("Invalid media type.", 400)
+        if media_type:
+            def walk_error(error):
+                raise error
+            entries = []
+            for root, dirs, files in os.walk(ROOT_MEDIA_DIR, followlinks=False, onerror=walk_error):
+                dirs[:] = [name for name in dirs if not (Path(root) / name).is_symlink() and (Path(root) / name) != STATE_DIR]
+                entries.extend(Path(root) / name for name in files)
+        else:
+            entries = directory.iterdir()
+        for entry in entries:
+            if entry == STATE_DIR or entry.is_symlink():
+                continue
+            if media_type and item_type(entry) != media_type:
+                continue
             if search and search not in entry.name.lower():
                 continue
-            stat = entry.stat()
-            items.append({
-                "name": entry.name,
-                "path": relative_path(entry),
-                "type": item_type(entry),
-                "size": stat.st_size if entry.is_file() else 0,
-                "modified_at": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
-            })
+            items.append(serialize_item(entry))
+        with open_store() as store:
+            favorites = {row[0] for row in store.execute("SELECT path FROM favorites")}
+        for item in items:
+            item["favorite"] = item["path"] in favorites
         items.sort(key=lambda item: (item["type"] != "folder", item["name"].lower()))
         return jsonify(items)
-    except OSError as error:
+    except (OSError, sqlite3.Error) as error:
         app.logger.exception("Could not list directory")
         return api_error(str(error), 500)
 
@@ -122,6 +183,8 @@ def create_folder():
         return api_error("Parent path is not a directory.", 400)
 
     destination = parent / name
+    if destination == STATE_DIR:
+        return api_error("This name is reserved.", 400)
     if destination.exists():
         return api_error("An item with this name already exists.", 409)
     try:
@@ -161,11 +224,21 @@ def rename_item():
             new_name += old_suffix
 
     destination = source.parent / new_name
+    if destination == STATE_DIR:
+        return api_error("This name is reserved.", 400)
     if destination.exists():
         return api_error("An item with this name already exists.", 409)
     try:
-        os.rename(source, destination)
-    except OSError as error:
+        with open_store() as store:
+            store.execute("BEGIN IMMEDIATE")
+            update_favorite_paths(store, relative_path(source), relative_path(destination))
+            os.rename(source, destination)
+            try:
+                store.commit()
+            except Exception:
+                os.rename(destination, source)
+                raise
+    except (OSError, sqlite3.Error) as error:
         app.logger.exception("Could not rename item")
         return api_error(str(error), 500)
     return jsonify({
@@ -210,8 +283,9 @@ def upload_file():
 
 
 @app.delete("/api/files")
+@app.post("/api/trash")
 def delete_item():
-    relative = request.args.get("path")
+    relative = (request.get_json(silent=True) or {}).get("path") if request.method == "POST" else request.args.get("path")
     try:
         target = safe_resolve_path(relative)
     except PermissionError as error:
@@ -220,15 +294,124 @@ def delete_item():
         return api_error("The media root cannot be deleted.", 403)
     if not target.exists():
         return api_error("Item not found.", 404)
+    trash_id = uuid.uuid4().hex
     try:
-        if target.is_dir():
-            shutil.rmtree(target)
-        else:
-            target.unlink()
-    except OSError as error:
-        app.logger.exception("Could not delete item")
+        with open_store() as store:
+            store.execute("BEGIN IMMEDIATE")
+            original = relative_path(target)
+            store.execute("INSERT INTO trash VALUES (?, ?, ?)", (trash_id, original, datetime.now(timezone.utc).isoformat()))
+            store.execute(
+                "INSERT INTO trash_favorites SELECT ?, path FROM favorites WHERE path = ? OR substr(path, 1, ?) = ?",
+                (trash_id, original, len(original) + 1, original + "/"),
+            )
+            store.execute("DELETE FROM favorites WHERE path = ? OR substr(path, 1, ?) = ?", (original, len(original) + 1, original + "/"))
+            destination = STATE_DIR / "trash" / trash_id
+            os.rename(target, destination)
+            try:
+                store.commit()
+            except Exception:
+                os.rename(destination, target)
+                raise
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not move item to trash")
         return api_error(str(error), 500)
-    return jsonify({"deleted": True, "path": relative})
+    return jsonify({"trashed": True, "path": relative})
+
+
+@app.get("/api/favorites")
+def list_favorites():
+    try:
+        with open_store() as store:
+            paths = [row[0] for row in store.execute("SELECT path FROM favorites ORDER BY path")]
+        items = []
+        for path in paths:
+            try:
+                target = safe_resolve_path(path)
+                if target.exists():
+                    items.append({**serialize_item(target), "favorite": True})
+            except PermissionError:
+                app.logger.warning("Ignoring inaccessible favorite: %s", path)
+        return jsonify(items)
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not list favorites")
+        return api_error(str(error), 500)
+
+
+@app.put("/api/favorites")
+def set_favorite():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("favorite"), bool) or not body.get("path"):
+        return api_error("A path and favorite status are required.", 400)
+    try:
+        target = safe_resolve_path(body["path"])
+        if not target.exists():
+            return api_error("Item not found.", 404)
+        if target == ROOT_MEDIA_DIR:
+            return api_error("The media root cannot be favorited.", 400)
+        with open_store() as store:
+            if body["favorite"]:
+                store.execute("INSERT OR IGNORE INTO favorites VALUES (?)", (relative_path(target),))
+            else:
+                store.execute("DELETE FROM favorites WHERE path = ?", (relative_path(target),))
+        return jsonify({"favorite": body["favorite"]})
+    except PermissionError as error:
+        return api_error(str(error), 403)
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not update favorite")
+        return api_error(str(error), 500)
+
+
+@app.get("/api/trash")
+def list_trash():
+    try:
+        with open_store() as store:
+            rows = store.execute("SELECT id, path, deleted_at FROM trash ORDER BY deleted_at DESC").fetchall()
+        items = []
+        for trash_id, path, deleted_at in rows:
+            target = STATE_DIR / "trash" / trash_id
+            if not target.exists():
+                raise OSError(f"Trash item is missing: {trash_id}")
+            stat = target.stat()
+            original = Path(path)
+            kind = "folder" if target.is_dir() else item_type(original)
+            items.append({"id": trash_id, "name": original.name, "path": path, "type": kind, "size": stat.st_size if target.is_file() else 0, "modified_at": deleted_at})
+        return jsonify(items)
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not list trash")
+        return api_error(str(error), 500)
+
+
+@app.post("/api/trash/<trash_id>/restore")
+def restore_item(trash_id):
+    try:
+        with open_store() as store:
+            store.execute("BEGIN IMMEDIATE")
+            row = store.execute("SELECT path FROM trash WHERE id = ?", (trash_id,)).fetchone()
+            if not row:
+                return api_error("Trash item not found.", 404)
+            destination = safe_resolve_path(row[0])
+            if os.path.lexists(destination):
+                return api_error("An item already exists at the original location.", 409)
+            if not destination.parent.is_dir():
+                return api_error("The original folder no longer exists.", 409)
+            source = STATE_DIR / "trash" / trash_id
+            if not source.exists():
+                return api_error("Trash item data not found.", 404)
+            store.execute("INSERT OR IGNORE INTO favorites SELECT path FROM trash_favorites WHERE trash_id = ?", (trash_id,))
+            store.execute("DELETE FROM trash_favorites WHERE trash_id = ?", (trash_id,))
+            store.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
+            os.rename(source, destination)
+            try:
+                store.commit()
+            except Exception:
+                os.rename(destination, source)
+                raise
+        return jsonify({"restored": True, "path": row[0]})
+    except PermissionError as error:
+        return api_error(str(error), 403)
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not restore item")
+        return api_error(str(error), 500)
 
 
 @app.get("/api/stream")
@@ -244,8 +427,8 @@ def stream_file():
         return api_error("File not found.", 404)
     if not target.is_file():
         return api_error("Requested path is not a file.", 400)
-    if item_type(target) not in {"audio", "video"}:
-        return api_error("Only audio and video files can be streamed.", 400)
+    if item_type(target) not in {"audio", "video", "image"}:
+        return api_error("Only audio, video, and image files can be streamed.", 400)
     return send_file(target, conditional=True, as_attachment=False)
 
 

@@ -10,6 +10,14 @@ const items = [
 
 export default function Sidebar({ active, onChange }) {
   return (
+    <>
+    <nav aria-label="Library" className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
+      {items.map(({ label, icon: Icon }) => (
+        <button key={label} onClick={() => onChange(label)} className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${active === label ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-500'}`}>
+          <Icon size={15} />{label}
+        </button>
+      ))}
+    </nav>
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-56 flex-col border-r border-slate-200 bg-white md:flex">
       <div className="flex h-12 items-center gap-2 border-b border-slate-100 px-4">
         <div className="flex size-7 items-center justify-center rounded-md bg-slate-900 text-white">
@@ -44,5 +52,6 @@ export default function Sidebar({ active, onChange }) {
         <p className="mt-2 text-[11px] text-slate-400">62 GB of 100 GB</p>
       </div>
     </aside>
+    </>
   )
 }
