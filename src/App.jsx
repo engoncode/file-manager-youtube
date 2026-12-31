@@ -7,7 +7,7 @@ import DeleteModal from './components/DeleteModal'
 import AudioPlayerBar from './components/AudioPlayerBar'
 import VideoPlayerModal from './components/VideoPlayerModal'
 import ImageModal from './components/ImageModal'
-import { createFolder, deleteItem, getFavorites, getFiles, getStreamUrl, getTrash, permanentlyDeleteItem, renameItem, restoreItem, setFavorite, uploadFile } from './api/api'
+import { createFolder, deleteItem, getFavorites, getFiles, getStorage, getStreamUrl, getTrash, permanentlyDeleteItem, renameItem, restoreItem, setFavorite, uploadFile } from './api/api'
 
 export default function App() {
   const [items, setItems] = useState([])
@@ -24,12 +24,34 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [storage, setStorage] = useState(null)
+  const [storageError, setStorageError] = useState('')
   const [error, setError] = useState('')
   const uploadRef = useRef(null)
 
   const visibleItems = useMemo(() => {
     return items.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()))
   }, [items, search])
+
+  useEffect(() => {
+    let active = true
+    const updateStorage = () => {
+      getStorage().then((data) => {
+        if (active) {
+          setStorage(data)
+          setStorageError('')
+        }
+      }).catch((requestError) => {
+        if (active) {
+          setStorage(null)
+          setStorageError(requestError.response?.data?.error || requestError.message || 'Could not load storage usage.')
+        }
+      })
+    }
+    updateStorage()
+    const timer = setInterval(updateStorage, 60000)
+    return () => { active = false; clearInterval(timer) }
+  }, [revision])
 
   useEffect(() => {
     let active = true
@@ -142,7 +164,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA]">
-      <Sidebar active={activeNav} onChange={changeNav} />
+      <Sidebar active={activeNav} onChange={changeNav} storage={storage} storageError={storageError} />
       <main className="md:ml-56">
         <Header path={path} search={search} onSearch={setSearch} view={view} onView={setView} onNewFolder={handleNewFolder} onUpload={() => uploadRef.current?.click()} />
         <input ref={uploadRef} type="file" accept="audio/*,video/*,image/jpeg,image/png,image/gif,image/webp" onChange={handleUpload} className="hidden" />

@@ -5,6 +5,16 @@ export const api = axios.create({
   timeout: 10000,
 })
 
+export async function getStorage() {
+  const { data } = await api.get('/storage')
+  if (!Number.isFinite(data?.total) || data.total <= 0 ||
+      !Number.isFinite(data?.used) || data.used < 0 || data.used > data.total ||
+      !Number.isFinite(data?.free) || data.free < 0 || data.free > data.total) {
+    throw new Error('Invalid storage data.')
+  }
+  return data
+}
+
 export async function getFiles(path = '', search = '', type = '') {
   const { data } = await api.get('/files', { params: { path, search, type } })
   return data

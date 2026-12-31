@@ -8,7 +8,15 @@ const items = [
   { label: 'Trash', icon: Trash2 },
 ]
 
-export default function Sidebar({ active, onChange }) {
+function formatBytes(bytes) {
+  if (bytes === 0) return '0 B'
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`
+}
+
+export default function Sidebar({ active, onChange, storage, storageError }) {
+  const percentage = storage ? Math.round((storage.used / storage.total) * 1000) / 10 : null
   return (
     <>
     <nav aria-label="Library" className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 md:hidden">
@@ -43,13 +51,16 @@ export default function Sidebar({ active, onChange }) {
       </nav>
       <div className="m-3 rounded-lg border border-slate-200 p-3">
         <div className="mb-2 flex justify-between text-[11px]">
-          <span className="font-medium text-slate-700">Storage</span>
-          <span className="text-slate-500">62%</span>
+          <span className="font-medium text-slate-700">Disk storage</span>
+          {storage && <span className="text-slate-500">{percentage}%</span>}
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full w-[62%] rounded-full bg-slate-900" />
-        </div>
-        <p className="mt-2 text-[11px] text-slate-400">62 GB of 100 GB</p>
+        {storage ? (
+          <>
+            <progress aria-label="Disk storage used" aria-valuetext={`${formatBytes(storage.used)} of ${formatBytes(storage.total)} used`} value={storage.used} max={storage.total} className="block h-1.5 w-full overflow-hidden rounded-full accent-slate-900 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-slate-100 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-slate-900" />
+            <p className="mt-2 text-[11px] text-slate-500">{formatBytes(storage.used)} of {formatBytes(storage.total)} used</p>
+            <p className="mt-1 text-[11px] text-slate-400">Includes other files and Trash</p>
+          </>
+        ) : <p className="text-[11px] text-slate-400" role={storageError ? 'alert' : 'status'}>{storageError ? `Storage unavailable: ${storageError}` : 'Loading storage...'}</p>}
       </div>
     </aside>
     </>

@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import app as backend
@@ -23,6 +24,21 @@ class MediaVaultTest(unittest.TestCase):
     def tearDown(self):
         backend.ROOT_MEDIA_DIR, backend.STATE_DIR = self.old_root, self.old_state
         self.temp.cleanup()
+
+    def test_storage_reports_media_filesystem_usage(self):
+        usage = SimpleNamespace(total=10000, used=6200, free=3600)
+        with patch.object(backend.shutil, "disk_usage", return_value=usage) as disk_usage:
+            response = self.client.get("/api/storage")
+        disk_usage.assert_called_once_with(self.root)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"total": 10000, "used": 6200, "free": 3600})
+
+    def test_storage_reports_disk_errors(self):
+        with patch.object(backend.shutil, "disk_usage", side_effect=OSError("unavailable")):
+            with self.assertLogs(backend.app.logger, level="ERROR"):
+                response = self.client.get("/api/storage")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.get_json(), {"error": "Could not read storage usage."})
 
     def test_recursive_media_and_image_stream(self):
         music = self.client.get("/api/files?type=audio").get_json()

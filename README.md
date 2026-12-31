@@ -30,6 +30,8 @@ Music and Videos list matching files recursively under `ROOT_MEDIA_DIR`. JPG, JP
 
 Favorites and Trash are shared across clients and stored in the reserved `.media-vault` directory inside `ROOT_MEDIA_DIR`. The backend user needs write access to this directory and the media files. Include `.media-vault` when backing up the library; do not modify it manually. Moving a large folder to Trash keeps its data on disk and does not free storage.
 
+The storage indicator reports filesystem usage for the disk containing `ROOT_MEDIA_DIR`, including other applications' files and Trash. It refreshes after file actions and every minute; it is not the size of the media folder or a user quota.
+
 ## Deploy ke server Linux Deepin
 
 Deepin berbasis Debian. Contoh berikut menjalankan frontend melalui Nginx dan API Flask dengan Gunicorn yang hanya listen di localhost.
@@ -84,6 +86,7 @@ Nginx meneruskan `/api/` ke Gunicorn pada localhost. Untuk penggunaan di luar ja
 The shared Axios client is in `src/api/api.js`. It supports:
 
 - `GET /api/files?path=&search=`
+- `GET /api/storage`
 - `PATCH /api/rename`
 - `POST /api/folders`
 - `POST /api/upload`

@@ -119,6 +119,16 @@ def relative_path(path):
     return path.relative_to(ROOT_MEDIA_DIR).as_posix()
 
 
+@app.get("/api/storage")
+def storage_usage():
+    try:
+        usage = shutil.disk_usage(ROOT_MEDIA_DIR)
+        return jsonify({"total": usage.total, "used": usage.used, "free": usage.free})
+    except OSError:
+        app.logger.exception("Could not read disk usage")
+        return api_error("Could not read storage usage.", 500)
+
+
 @app.get("/api/files")
 def list_files():
     relative = request.args.get("path", "")
