@@ -7,7 +7,7 @@ import DeleteModal from './components/DeleteModal'
 import AudioPlayerBar from './components/AudioPlayerBar'
 import VideoPlayerModal from './components/VideoPlayerModal'
 import ImageModal from './components/ImageModal'
-import { createFolder, deleteItem, getFavorites, getFiles, getStreamUrl, getTrash, renameItem, restoreItem, setFavorite, uploadFile } from './api/api'
+import { createFolder, deleteItem, getFavorites, getFiles, getStreamUrl, getTrash, permanentlyDeleteItem, renameItem, restoreItem, setFavorite, uploadFile } from './api/api'
 
 export default function App() {
   const [items, setItems] = useState([])
@@ -96,10 +96,11 @@ export default function App() {
     if (!deleteTarget || deleting) return
     setDeleting(true)
     try {
-      await deleteItem(deleteTarget.path)
+      if (deleteTarget.permanent) await permanentlyDeleteItem(deleteTarget.item.id)
+      else await deleteItem(deleteTarget.item.path)
       refresh()
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Could not delete item.')
+      setError(requestError.response?.data?.error || (deleteTarget.permanent ? 'Could not permanently delete item.' : 'Could not move item to Trash.'))
     } finally {
       setDeleting(false)
       setDeleteTarget(null)
@@ -154,11 +155,11 @@ export default function App() {
             </div>
             {path && <button onClick={() => setPath(path.split('/').slice(0, -1).join('/'))} className="text-xs text-slate-500 hover:text-slate-900">Back</button>}
           </div>
-          {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading files...</p> : !loadError && <FileExplorer items={visibleItems} view={view} trash={activeNav === 'Trash'} showPath={activeNav !== 'All Files'} onOpen={openItem} onRename={setRenameTarget} onDelete={setDeleteTarget} onFavorite={handleFavorite} onRestore={handleRestore} />}
+          {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading files...</p> : !loadError && <FileExplorer items={visibleItems} view={view} trash={activeNav === 'Trash'} showPath={activeNav !== 'All Files'} onOpen={openItem} onRename={setRenameTarget} onDelete={(item) => setDeleteTarget({ item, permanent: false })} onPermanentDelete={(item) => setDeleteTarget({ item, permanent: true })} onFavorite={handleFavorite} onRestore={handleRestore} />}
         </div>
       </main>
       <RenameModal item={renameTarget} onClose={() => setRenameTarget(null)} onRename={handleRename} />
-      {deleteTarget && <DeleteModal item={deleteTarget} deleting={deleting} onClose={() => setDeleteTarget(null)} onDelete={handleDelete} />}
+      {deleteTarget && <DeleteModal item={deleteTarget.item} permanent={deleteTarget.permanent} deleting={deleting} onClose={() => setDeleteTarget(null)} onDelete={handleDelete} />}
       <VideoPlayerModal item={videoItem} onClose={() => setVideoItem(null)} />
       {imageItem && <ImageModal item={imageItem} onClose={() => setImageItem(null)} />}
       <AudioPlayerBar item={audioItem} playlist={audioPlaylist} onSelect={setAudioItem} />

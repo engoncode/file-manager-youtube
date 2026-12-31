@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import app as backend
 
@@ -69,6 +70,40 @@ class MediaVaultTest(unittest.TestCase):
         self.assertNotEqual(items[0]["id"], items[1]["id"])
         self.assertEqual(self.client.post(f"/api/trash/{items[0]['id']}/restore").status_code, 200)
         self.assertEqual(self.client.post(f"/api/trash/{items[1]['id']}/restore").status_code, 409)
+
+    def test_permanent_delete_removes_only_selected_item_and_favorites(self):
+        self.client.put("/api/favorites", json={"path": "album/song.mp3", "favorite": True})
+        self.client.post("/api/trash", json={"path": "album"})
+        self.client.post("/api/trash", json={"path": "video.mp4"})
+        items = self.client.get("/api/trash").get_json()
+        folder = next(item for item in items if item["path"] == "album")
+        video = next(item for item in items if item["path"] == "video.mp4")
+        target = backend.STATE_DIR / "trash" / folder["id"]
+        self.assertEqual(self.client.delete(f"/api/trash/{folder['id']}").status_code, 200)
+        self.assertFalse(target.exists())
+        self.assertEqual([item["id"] for item in self.client.get("/api/trash").get_json()], [video["id"]])
+        self.assertEqual(self.client.post(f"/api/trash/{folder['id']}/restore").status_code, 404)
+        with backend.open_store() as store:
+            self.assertEqual(store.execute("SELECT COUNT(*) FROM trash_favorites WHERE trash_id = ?", (folder["id"],)).fetchone()[0], 0)
+        self.assertEqual(self.client.delete(f"/api/trash/{folder['id']}").status_code, 404)
+
+    def test_permanent_delete_file_and_invalid_id(self):
+        self.client.post("/api/trash", json={"path": "video.mp4"})
+        item = self.client.get("/api/trash").get_json()[0]
+        self.assertEqual(self.client.delete("/api/trash/not-an-id").status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/trash/{item['id']}").status_code, 200)
+        self.assertFalse((backend.STATE_DIR / "trash" / item["id"]).exists())
+        self.assertEqual(self.client.get("/api/trash").get_json(), [])
+
+    def test_permanent_delete_failure_keeps_trash_record(self):
+        self.client.post("/api/trash", json={"path": "album"})
+        item = self.client.get("/api/trash").get_json()[0]
+        with patch.object(backend.shutil, "rmtree", side_effect=PermissionError("denied")):
+            response = self.client.delete(f"/api/trash/{item['id']}")
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("may already have been deleted", response.get_json()["error"])
+        self.assertEqual(self.client.get("/api/trash").get_json()[0]["id"], item["id"])
+        self.assertTrue((backend.STATE_DIR / "trash" / item["id"] / "song.mp3").exists())
 
     def test_internal_directory_and_symlink_are_not_exposed(self):
         self.client.get("/api/files")

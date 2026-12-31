@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Trash2 } from 'lucide-react'
 
-export default function DeleteModal({ item, deleting, onClose, onDelete }) {
+export default function DeleteModal({ item, permanent, deleting, onClose, onDelete }) {
   const dialogRef = useRef(null)
   const cancelRef = useRef(null)
 
@@ -17,6 +17,12 @@ export default function DeleteModal({ item, deleting, onClose, onDelete }) {
       ref={dialogRef}
       aria-labelledby="delete-title"
       aria-describedby="delete-description"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          if (!deleting) onClose()
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault()
         if (!deleting) onClose()
@@ -28,10 +34,10 @@ export default function DeleteModal({ item, deleting, onClose, onDelete }) {
           <Trash2 size={18} aria-hidden="true" />
         </div>
         <div className="min-w-0">
-          <h2 id="delete-title" className="text-sm font-semibold">Move {item.type === 'folder' ? 'folder' : 'file'} to Trash?</h2>
+          <h2 id="delete-title" className="text-sm font-semibold">{permanent ? 'Delete permanently?' : `Move ${item.type === 'folder' ? 'folder' : 'file'} to Trash?`}</h2>
           <p id="delete-description" className="mt-1 break-words text-xs leading-relaxed text-slate-500">
-            <span className="font-medium text-slate-700">{item.name}</span> will be moved to Trash
-            {item.type === 'folder' ? ' along with its contents' : ''}. You can restore it later.
+            <span className="font-medium text-slate-700">{item.name}</span> will be {permanent ? 'permanently deleted' : 'moved to Trash'}
+            {item.type === 'folder' ? ' along with its contents' : ''}. {permanent ? 'This cannot be undone.' : 'You can restore it later.'}
           </p>
         </div>
       </div>
@@ -40,7 +46,7 @@ export default function DeleteModal({ item, deleting, onClose, onDelete }) {
           Cancel
         </button>
         <button type="button" disabled={deleting} onClick={onDelete} className="h-8 rounded-md bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50">
-          {deleting ? 'Moving...' : 'Move to Trash'}
+          {deleting ? (permanent ? 'Deleting...' : 'Moving...') : (permanent ? 'Delete permanently' : 'Move to Trash')}
         </button>
       </div>
     </dialog>

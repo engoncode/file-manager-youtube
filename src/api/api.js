@@ -53,6 +53,11 @@ export async function restoreItem(id) {
   return data
 }
 
+export async function permanentlyDeleteItem(id) {
+  const { data } = await api.delete(`/trash/${encodeURIComponent(id)}`)
+  return data
+}
+
 export function getStreamUrl(path) {
   return `/api/stream?path=${encodeURIComponent(path)}`
 }

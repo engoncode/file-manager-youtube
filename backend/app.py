@@ -1,4 +1,5 @@
 import os
+import shutil
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -412,6 +413,36 @@ def restore_item(trash_id):
     except (OSError, sqlite3.Error) as error:
         app.logger.exception("Could not restore item")
         return api_error(str(error), 500)
+
+
+@app.delete("/api/trash/<trash_id>")
+def permanently_delete_item(trash_id):
+    try:
+        if uuid.UUID(hex=trash_id).hex != trash_id:
+            return api_error("Trash item not found.", 404)
+    except ValueError:
+        return api_error("Trash item not found.", 404)
+    try:
+        with open_store() as store:
+            store.execute("BEGIN IMMEDIATE")
+            row = store.execute("SELECT id FROM trash WHERE id = ?", (trash_id,)).fetchone()
+            if not row:
+                return api_error("Trash item not found.", 404)
+            target = STATE_DIR / "trash" / trash_id
+            if target.is_symlink():
+                return api_error("Trash item cannot be a symbolic link.", 403)
+            if not target.exists():
+                return api_error("Trash item data not found.", 404)
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            store.execute("DELETE FROM trash_favorites WHERE trash_id = ?", (trash_id,))
+            store.execute("DELETE FROM trash WHERE id = ?", (trash_id,))
+        return jsonify({"deleted": True})
+    except (OSError, sqlite3.Error):
+        app.logger.exception("Could not permanently delete trash item")
+        return api_error("Could not permanently delete item. Some folder contents may already have been deleted.", 500)
 
 
 @app.get("/api/stream")
