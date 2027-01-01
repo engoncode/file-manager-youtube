@@ -35,8 +35,8 @@ export default function Sidebar({ active, onChange, storage, storageError }) {
       </div>
       <nav className="flex-1 space-y-1 px-3 pt-3">
         {items.map(({ label, icon: Icon }) => (
+          <div key={label} className={label === 'Trash' ? 'mt-3 border-t border-slate-200 pt-3' : ''}>
           <button
-            key={label}
             onClick={() => onChange(label)}
             className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${
               active === label
@@ -47,6 +47,7 @@ export default function Sidebar({ active, onChange, storage, storageError }) {
             <Icon size={16} />
             {label}
           </button>
+          </div>
         ))}
       </nav>
       <div className="m-3 rounded-lg border border-slate-200 p-3">

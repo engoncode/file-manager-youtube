@@ -1,7 +1,9 @@
 import os
 import shutil
 import sqlite3
+import tempfile
 import uuid
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,13 +78,25 @@ def open_store():
 
 def serialize_item(entry):
     stat = entry.stat()
-    return {
+    kind = item_type(entry)
+    item = {
         "name": entry.name,
         "path": relative_path(entry),
-        "type": item_type(entry),
+        "type": kind,
         "size": stat.st_size if entry.is_file() else 0,
         "modified_at": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
     }
+    if kind == "folder":
+        try:
+            with os.scandir(entry) as entries:
+                item["music_count"] = sum(
+                    1 for child in entries
+                    if Path(child.name).suffix.lower() in AUDIO_EXTENSIONS and child.is_file(follow_symlinks=False)
+                )
+        except OSError:
+            app.logger.warning("Could not count music in folder: %s", entry, exc_info=True)
+            item["music_count"] = None
+    return item
 
 
 def update_favorite_paths(connection, old_path, new_path):
@@ -257,6 +271,101 @@ def rename_item():
         "path": relative_path(destination),
         "type": item_type(destination),
     })
+
+
+@app.post("/api/move")
+def move_item():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return api_error("An item path and destination directory are required.", 400)
+    source_path = body.get("path")
+    destination_path = body.get("destination")
+    if not isinstance(source_path, str) or not source_path or not isinstance(destination_path, str):
+        return api_error("An item path and destination directory are required.", 400)
+    try:
+        source = safe_resolve_path(source_path)
+        directory = safe_resolve_path(destination_path)
+        if source == ROOT_MEDIA_DIR:
+            return api_error("The media root cannot be moved.", 403)
+        if not source.exists():
+            return api_error("Item not found.", 404)
+        if not directory.is_dir():
+            return api_error("Destination directory not found.", 404)
+        if source == directory or source in directory.parents:
+            return api_error("A folder cannot be moved into itself.", 400)
+        destination = directory / source.name
+        if destination == STATE_DIR:
+            return api_error("This name is reserved.", 400)
+        with open_store() as store:
+            store.execute("BEGIN IMMEDIATE")
+            if os.path.lexists(destination):
+                return api_error("An item with this name already exists in the destination.", 409)
+            update_favorite_paths(store, relative_path(source), relative_path(destination))
+            os.rename(source, destination)
+            try:
+                store.commit()
+            except Exception:
+                os.rename(destination, source)
+                raise
+        return jsonify({"path": relative_path(destination)})
+    except PermissionError as error:
+        return api_error(str(error), 403)
+    except (OSError, sqlite3.Error) as error:
+        app.logger.exception("Could not move item")
+        return api_error(str(error), 500)
+
+
+@app.post("/api/download")
+def download_items():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return api_error("At least one item path is required.", 400)
+    paths = body.get("paths")
+    if not isinstance(paths, list) or not paths or any(not isinstance(path, str) or not path for path in paths):
+        return api_error("At least one item path is required.", 400)
+    archive_file = None
+    try:
+        targets = {safe_resolve_path(path) for path in paths}
+        if ROOT_MEDIA_DIR in targets:
+            return api_error("The media root cannot be downloaded.", 403)
+        if any(not target.exists() for target in targets):
+            return api_error("An item was not found.", 404)
+        targets = sorted(target for target in targets if not any(parent in targets for parent in target.parents))
+        archive_file = tempfile.TemporaryFile()
+        with zipfile.ZipFile(archive_file, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+            for target in targets:
+                if target.is_dir():
+                    def walk_error(error):
+                        raise error
+                    for root, dirs, files in os.walk(target, followlinks=False, onerror=walk_error):
+                        root_path = Path(root)
+                        if any((root_path / name).is_symlink() for name in dirs + files):
+                            raise ValueError("Folders containing symbolic links cannot be downloaded.")
+                        archive.write(root_path, relative_path(root_path))
+                        for name in files:
+                            entry = root_path / name
+                            if not entry.is_file():
+                                raise ValueError("Only regular files and folders can be downloaded.")
+                            archive.write(entry, relative_path(entry))
+                elif target.is_file():
+                    archive.write(target, relative_path(target))
+                else:
+                    raise ValueError("Only regular files and folders can be downloaded.")
+        archive_file.seek(0)
+        return send_file(archive_file, mimetype="application/zip", as_attachment=True, download_name="media-vault.zip")
+    except PermissionError as error:
+        if archive_file:
+            archive_file.close()
+        return api_error(str(error), 403)
+    except ValueError as error:
+        if archive_file:
+            archive_file.close()
+        return api_error(str(error), 400)
+    except (OSError, zipfile.BadZipFile) as error:
+        if archive_file:
+            archive_file.close()
+        app.logger.exception("Could not create download")
+        return api_error(str(error), 500)
 
 
 @app.post("/api/upload")

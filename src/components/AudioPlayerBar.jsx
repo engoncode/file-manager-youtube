@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react'
 
 function formatTime(seconds) {
@@ -7,9 +7,7 @@ function formatTime(seconds) {
   return `${minutes}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 }
 
-export default function AudioPlayerBar({ item, playlist, onSelect }) {
-  const audioRef = useRef(null)
-  const [playing, setPlaying] = useState(false)
+export default function AudioPlayerBar({ item, playlist, onSelect, audioRef, playing, onPlayingChange, onToggle, onError }) {
   const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(0.8)
@@ -17,12 +15,11 @@ export default function AudioPlayerBar({ item, playlist, onSelect }) {
   useEffect(() => {
     if (!item) return
     setCurrent(0)
-    setPlaying(true)
   }, [item])
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = volume
-  }, [volume])
+  }, [volume, item])
 
   if (!item) return null
 
@@ -38,8 +35,9 @@ export default function AudioPlayerBar({ item, playlist, onSelect }) {
         ref={audioRef}
         src={item.url}
         autoPlay
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => onPlayingChange(true)}
+        onPause={() => onPlayingChange(false)}
+        onError={() => { onPlayingChange(false); onError() }}
         onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
         onEnded={() => move(1)}
@@ -51,7 +49,7 @@ export default function AudioPlayerBar({ item, playlist, onSelect }) {
         </div>
         <div className="flex min-w-0 items-center gap-2">
           <button onClick={() => move(-1)} aria-label="Previous" className="text-slate-500"><SkipBack size={18} /></button>
-          <button onClick={() => playing ? audioRef.current?.pause() : audioRef.current?.play()} aria-label={playing ? 'Pause' : 'Play'} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white">
+          <button onClick={onToggle} aria-label={playing ? 'Pause' : 'Play'} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white">
             {playing ? <Pause size={16} /> : <Play size={16} />}
           </button>
           <button onClick={() => move(1)} aria-label="Next" className="text-slate-500"><SkipForward size={18} /></button>

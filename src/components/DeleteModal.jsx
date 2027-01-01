@@ -36,7 +36,7 @@ export default function DeleteModal({ item, permanent, deleting, onClose, onDele
         <div className="min-w-0">
           <h2 id="delete-title" className="text-sm font-semibold">{permanent ? 'Delete permanently?' : `Move ${item.type === 'folder' ? 'folder' : 'file'} to Trash?`}</h2>
           <p id="delete-description" className="mt-1 break-words text-xs leading-relaxed text-slate-500">
-            <span className="font-medium text-slate-700">{item.name}</span> will be {permanent ? 'permanently deleted' : 'moved to Trash'}
+            {permanent && '1 item: '}<span className="font-medium text-slate-700">{item.name}</span> will be {permanent ? 'permanently deleted' : 'moved to Trash'}
             {item.type === 'folder' ? ' along with its contents' : ''}. {permanent ? 'This cannot be undone.' : 'You can restore it later.'}
           </p>
         </div>

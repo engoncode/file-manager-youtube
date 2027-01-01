@@ -30,6 +30,16 @@ export async function renameItem(oldPath, newName) {
   return data
 }
 
+export async function moveItem(path, destination) {
+  const { data } = await api.post('/move', { path, destination })
+  return data
+}
+
+export async function downloadItems(paths) {
+  const { data } = await api.post('/download', { paths }, { responseType: 'blob', timeout: 0 })
+  return data
+}
+
 export async function uploadFile(file, path = '') {
   const form = new FormData()
   form.append('file', file)

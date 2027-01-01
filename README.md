@@ -28,9 +28,13 @@ Restart the backend after updating its code. The frontend and backend must both 
 
 Music and Videos list matching files recursively under `ROOT_MEDIA_DIR`. JPG, JPEG, PNG, GIF, and WebP files can be previewed; thumbnails load the original images. TXT files can be uploaded and previewed as UTF-8 text. TXT preview requires the updated backend. Use an item's menu to add or remove a favorite, or move it to Trash. Trash items can be restored to their original location; restoration reports a conflict if that location is occupied or its parent no longer exists. Items can also be permanently deleted individually from Trash after confirmation; this cannot be undone.
 
+The All Files home page sorts items by filesystem modification time, newest first. A folder's modification time reflects changes to its directory entries, not necessarily edits inside existing files or subfolders. Folder labels count supported audio files directly inside each folder, excluding subfolders and symbolic links. If a folder cannot be read, its count is shown as unavailable. Updated frontend and backend code are both required for the counts.
+
 Favorites and Trash are shared across clients and stored in the reserved `.media-vault` directory inside `ROOT_MEDIA_DIR`. The backend user needs write access to this directory and the media files. Include `.media-vault` when backing up the library; do not modify it manually. Moving a large folder to Trash keeps its data on disk and does not free storage.
 
 The storage indicator reports filesystem usage for the disk containing `ROOT_MEDIA_DIR`, including other applications' files and Trash. It refreshes after file actions and every minute; it is not the size of the media folder or a user quota.
+
+Select items using their checkboxes (Shift-click selects a range) to move, download as a ZIP, add to Favorites, or move to Trash. The ZIP preserves paths relative to the media root, including folder contents; folders containing symbolic links are rejected. Move rejects name conflicts and updates favorite paths. In Trash, select items to restore or permanently delete them, or use Empty Trash to delete all items, including those hidden by search. Bulk operations report individual failures; successful operations are not rolled back. Permanent deletion cannot be undone. The frontend and backend must both be updated for moving and ZIP downloads.
 
 ## Deploy ke server Linux Deepin
 
@@ -88,6 +92,7 @@ The shared Axios client is in `src/api/api.js`. It supports:
 - `GET /api/files?path=&search=`
 - `GET /api/storage`
 - `PATCH /api/rename`
+- `POST /api/move` and `POST /api/download` (ZIP archive)
 - `POST /api/folders`
 - `POST /api/upload`
 - `POST /api/trash` and `POST /api/trash/<id>/restore`

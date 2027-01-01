@@ -1,6 +1,8 @@
 import os
+import io
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -56,6 +58,38 @@ class MediaVaultTest(unittest.TestCase):
         self.assertEqual(response.data, b"au")
         response.close()
 
+    def test_folder_music_count_includes_only_direct_regular_audio_files(self):
+        album = self.root / "album"
+        (album / "other.WAV").write_bytes(b"audio")
+        (album / "nested").mkdir()
+        (album / "nested" / "hidden.mp3").write_bytes(b"audio")
+        (album / "fake.mp3").mkdir()
+        os.symlink(album / "song.mp3", album / "link.mp3")
+        (self.root / "empty").mkdir()
+        items = self.client.get("/api/files").get_json()
+        self.assertEqual(next(item for item in items if item["name"] == "album")["music_count"], 2)
+        self.assertEqual(next(item for item in items if item["name"] == "empty")["music_count"], 0)
+        self.client.put("/api/favorites", json={"path": "album", "favorite": True})
+        self.assertEqual(self.client.get("/api/favorites").get_json()[0]["music_count"], 2)
+        (album / "song.mp3").unlink()
+        self.assertEqual(self.client.get("/api/favorites").get_json()[0]["music_count"], 1)
+
+    def test_folder_music_count_reports_unavailable_without_hiding_other_items(self):
+        scandir = os.scandir
+
+        def guarded_scandir(path):
+            if Path(path) == self.root / "album":
+                raise PermissionError("denied")
+            return scandir(path)
+
+        with patch.object(backend.os, "scandir", side_effect=guarded_scandir):
+            with self.assertLogs(backend.app.logger, level="WARNING"):
+                response = self.client.get("/api/files")
+        self.assertEqual(response.status_code, 200)
+        items = response.get_json()
+        self.assertIsNone(next(item for item in items if item["name"] == "album")["music_count"])
+        self.assertIn("video.mp4", [item["name"] for item in items])
+
     def test_txt_stream_and_restricted_other_files(self):
         (self.root / "album" / "notes.TXT").write_text("Halo\nDunia ☀", encoding="utf-8")
         (self.root / "album" / "other.html").write_text("<script>bad</script>", encoding="utf-8")
@@ -68,6 +102,46 @@ class MediaVaultTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/stream?path=album/other.html").status_code, 400)
         self.assertEqual(self.client.get("/api/stream?path=../notes.txt").status_code, 403)
         self.assertEqual(self.client.get("/api/stream?path=album/missing.txt").status_code, 404)
+
+    def test_move_folder_preserves_nested_favorites_and_rejects_conflicts(self):
+        (self.root / "destination").mkdir()
+        self.client.put("/api/favorites", json={"path": "album/song.mp3", "favorite": True})
+        response = self.client.post("/api/move", json={"path": "album", "destination": "destination"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["path"], "destination/album")
+        self.assertEqual(self.client.get("/api/favorites").get_json()[0]["path"], "destination/album/song.mp3")
+        (self.root / "album").mkdir()
+        self.assertEqual(self.client.post("/api/move", json={"path": "album", "destination": "destination"}).status_code, 409)
+        self.assertTrue((self.root / "album").is_dir())
+        self.assertEqual(self.client.post("/api/move", json={"path": "destination", "destination": "destination/album"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/move", json={"path": "album", "destination": "../outside"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/move", json={"path": ".media-vault", "destination": ""}).status_code, 403)
+        self.assertEqual(self.client.post("/api/move", json={"path": "", "destination": ""}).status_code, 400)
+        self.assertEqual(self.client.post("/api/move", json=["invalid"]).status_code, 400)
+
+    def test_download_zip_preserves_paths_and_deduplicates_nested_selection(self):
+        (self.root / "album" / "empty").mkdir()
+        response = self.client.post("/api/download", json={"paths": ["album", "album/song.mp3", "video.mp4"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "application/zip")
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertEqual(archive.namelist().count("album/song.mp3"), 1)
+            self.assertEqual(archive.read("album/song.mp3"), b"audio")
+            self.assertEqual(archive.read("video.mp4"), b"video")
+            self.assertIn("album/empty/", archive.namelist())
+        response.close()
+        self.assertEqual(self.client.post("/api/download", json={"paths": ["../outside"]}).status_code, 403)
+        self.assertEqual(self.client.post("/api/download", json={"paths": [".media-vault"]}).status_code, 403)
+        self.assertEqual(self.client.post("/api/download", json={"paths": ["missing"]}).status_code, 404)
+        self.assertEqual(self.client.post("/api/download", json={"paths": []}).status_code, 400)
+        self.assertEqual(self.client.post("/api/download", json=["invalid"]).status_code, 400)
+
+    def test_download_rejects_nested_symlinks(self):
+        os.symlink(self.root / "video.mp4", self.root / "album" / "link.mp4")
+        response = self.client.post("/api/download", json={"paths": ["album"]})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("symbolic links", response.get_json()["error"])
 
     def test_folder_rename_trash_and_restore_preserve_favorites(self):
         self.assertEqual(self.client.put("/api/favorites", json={"path": "album/song.mp3", "favorite": True}).status_code, 200)
