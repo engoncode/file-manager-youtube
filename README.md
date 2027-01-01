@@ -36,6 +36,16 @@ The storage indicator reports filesystem usage for the disk containing `ROOT_MED
 
 Select items using their checkboxes (Shift-click selects a range) to move, download as a ZIP, add to Favorites, or move to Trash. The ZIP preserves paths relative to the media root, including folder contents; folders containing symbolic links are rejected. Move rejects name conflicts and updates favorite paths. In Trash, select items to restore or permanently delete them, or use Empty Trash to delete all items, including those hidden by search. Bulk operations report individual failures; successful operations are not rolled back. Permanent deletion cannot be undone. The frontend and backend must both be updated for moving and ZIP downloads.
 
+### Compact file browser
+
+The browser uses 28px list rows, a 40px top bar, a supported-action toolbar, a path bar, and a 24px status bar. At least 25 full rows fit in a 900px-high desktop viewport. The initial sidebar width is 200px; drag its edge to resize it or use the top-left toggle to hide it. Expand folder-tree entries to load their children using the existing files API.
+
+Click a row to select it, Ctrl/Cmd-click to toggle individual selections, or Shift-click to select a range. Double-click or press Enter to open a folder or preview/play a file. Audio can also be played or paused using its icon. Arrow keys move focus and selection, Shift-arrow extends the selection, Backspace goes up one folder, Delete opens the appropriate confirmation, and F2 renames a single selected item. Ctrl/Cmd+A selects the visible list and Escape clears selection. These shortcuts apply while a file row is focused, not while editing inputs or dialogs.
+
+Right-click or use an item's three-dot button for the same actions as the toolbar. Rename needs exactly one selected item; Move, Download, Favorite, and Delete support multiple items. Copy is not shown because the backend does not support it. Trash keeps Restore, permanent deletion, and Empty Trash with irreversible-action confirmation.
+
+Click Name, Date, Tracks, Size, or Modified to sort; drag a column boundary to resize it (or focus a resize handle and use left/right arrows). Date shows an item's `YYYY-MM-DD-` name prefix without changing its actual name or path. Modified uses the browser's local time in `YYYY-MM-DD HH:MM` format. Date and Modified are hidden on small screens. The status bar totals visible items, selected items, and known audio tracks (audio files plus direct folder counts).
+
 ## Deploy ke server Linux Deepin
 
 Deepin berbasis Debian. Contoh berikut menjalankan frontend melalui Nginx dan API Flask dengan Gunicorn yang hanya listen di localhost.

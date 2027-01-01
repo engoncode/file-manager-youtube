@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api': 'http://10.147.17.47:6168',
+      '/api': 'https://api-file.sepasang.cloud',
     },
   },
 })
